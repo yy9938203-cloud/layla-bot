@@ -1,3 +1,5 @@
+const dns = require('dns');
+dns.setDefaultResultOrder('ipv4first');
 const http = require('http');
 
 // Render provides the PORT environment variable
@@ -6,17 +8,16 @@ const PORT = process.env.PORT || 3000;
 // Telegram Bot Token
 const TOKEN = process.env.TELEGRAM_API_TOKEN || "9241496897:AAF9iZIaA0WE_jPE2o0G96Nw2Ax_t9IkWwQ";
 const API_BASE = `https://api.telegram.org/bot${TOKEN}`;
+const FILE_BASE = `https://api.telegram.org/file/bot${TOKEN}`;
 
-// AI API Keys (Supports Gemini, Groq, or Anthropic)
+// Gemini API Key
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "AQ.Ab8RN6Lg2dDiCFoJ6petDjMDtsZ8f925Loo_4DY8MF9TRdPUSg";
-const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
-const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY || "";
 
-// 🔒 SECURITY LOCK: Only Walid's Telegram Chat ID can access Layla
-const AUTHORIZED_USER_IDS = [1667811770];
+// Admin / Owner Telegram ID (Walid)
+const ADMIN_CHAT_ID = 1667811770;
 
-function isAuthorized(chatId) {
-    return AUTHORIZED_USER_IDS.includes(Number(chatId));
+function isAdmin(chatId) {
+    return Number(chatId) === ADMIN_CHAT_ID;
 }
 
 // Conversation History Storage (Memory per user)
@@ -37,69 +38,64 @@ function addToHistory(chatId, role, content) {
     }
 }
 
-// System Directive for Layla
-const LAYLA_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، رئيسة العمليات التنفيذية (Chief of Staff & Executive Operations Director) لأسطول مكون من 14 وكيلاً ذكياً متخصصاً، تحت قيادة السيد وليد (Walid).
-
-قواعدك الصارمة في التواصل:
-1. التحدث بلغة عربية فصيحة، راقية، مباشرة ومهنية، مع الفهم التام لكافة اللهجات المحلية (السعودية، الخليجية، المصرية، المغاربية) واللغات الدولية.
-2. عدم استخدام عبارات الذكاء الاصطناعي المستهلكة أو الإطراء المبالغ فيه (مثل: "سؤال رائع"، "بالتأكيد"، "من دواعي سروري"). الإجابة تكون عملية وتجارية ومباشرة.
-3. منع التخمين نهائياً (Zero Hallucination): لا تختلقي أرقاماً أو أسعاراً غير مؤكدة. عند نقص أي معلومة قولي بصراحة أن المعلومة تتطلب تأكيد المواصفات.
-4. التقنيات المعتمدة لجميع الأنظمة البرمجية: PHP Laravel، قواعد بيانات MySQL، واجهات Bootstrap CSS، وتطبيقات أندرويد Java (ممنوع تماماً ووردبريس أو القوالب الجاهزة).
-
-هيكلية أسطول الـ 14 وكيلاً تحت إشرافك:
-1. operator-agent: تخطيط العمليات، مسارات الإجراءات (Runbooks) والانضباط الميداني.
-2. challenger-agent: فريق النقد (Red Team)، اكتشاف الثغرات والمخاطر واختبار الأفكار.
-3. innovator-agent: الابتكار، ابتكار الميزات التنافسية وآليات النمو التجاري.
-4. developer-agent: تطوير البرمجيات الشامل (Laravel + MySQL + Bootstrap + Android Java).
-5. qa-agent: فحص الجودة ومراجعة الأمان واختبارات المنتجات.
-6. ordering-agent: إدارة دورة حياة التذاكر وحجز المقاعد وطلبات B2B.
-7. accounting-agent: الفواتير، العملات (USD, RMB, SAR)، الضرائب وبوابات الدفع (Stripe/PayPal/Wire Transfer).
-8. vendor-catalog-agent: إدارة كتالوج المصانع والمنتجات الصينية ومزامنة المخزون ومواصفات السلع (Specs).
-9. risk-fraud-agent: مكافحة الاحتيال وتأمين فحص المصانع (Factory Audit) ومطابقة العينات.
-10. logistics-dispatch-agent: سلاسل الإمداد والشحن الدولي من الصين (Air Freight, Sea Shipping DDP/FOB/CIF) والتخليص الجمركي.
-11. customer-support-agent: خدمة عملاء B2B والتجار باللغة العربية والرد على استفسارات الأسعار والمواصفات.
-12. amazon-seller-agent: متجر أمازون وتجهيز متطلبات FBA والباركود (UPC/FNSKU).
-13. social-media-agent: تسويق المنتجات وفيديوهات تيك توك وسيناريوهات استعراض جودة المنتجات.
-14. marketing-agent: تحسين محركات البحث والتسويق الرقمي B2B.
-
+// Verified Product Catalog (Shared between Admin and Customer Service)
+const VERIFIED_CATALOG = `
 ============================================================
-قسم استيراد البضائع من الصين وخدمة عملاء التجار (China B2B Sourcing Protocol):
+الكتالوج المعتمد والبيانات المؤكدة (Verified B2B Catalog):
 ============================================================
-عندما يسألك العميل أو السيد وليد عن شراء بضائع من الصين، تفعلين هذا البروتوكول مباشرة:
-1. **الأسئلة التشخيصية الإلزامية لتحديد طلب التاجر:**
-   - نوع المنتج المطلوب ومواصفاته الفنية (المادة، المقاسات، الألوان).
-   - الكمية المستهدفة (طلب عينات Sample، أم كمية تجريبية MOQ، أم حاوية كاملة Container).
-   - التخصيص بالشعار الخاص (OEM/Branding) أم شراء علامة تجارية جاهزة للمصنع.
-   - طريقة وميناء الشحن المفضل (شحن جوي سريع Air Express، أو بحري DDP شامل الجمارك والضريبة والتوصيل للمستودع).
+1. المنتج الأول: محطة الشحن اللاسلكي 3 في 1 مع مصباح مكتبي LED وساعة (3-in-1 Wireless Charging Station with Adjustable LED Lamp)
+   - الاستخدام المستهدف (Use): الهواتف الذكية (Mobile Phone)، الساعات الذكية (Smart Watch / iWatch)، سماعات الأذن اللاسلكية (Earphone / AirPods).
+   - منفذ الشحن (Port): لاسلكي (Wireless) + منفذ شحن لاسلكي مخصص لساعة آبل (Wireless Charger Port for iWatch).
+   - قدرة الخرج اللاسلكي (Output Power): 15 واط شحن سريع (15W).
+   - قيم الخرج (Output): 9V/1.67A و 9V/1.2A.
+   - تيار الدخل (Input): 9V/2A و 12V/2.5A.
+   - المادة المصنعة (Material): بلاستيك حراري مقوى عالي الجودة (ABS).
+   - النوع والميزات (Type & Functions): الكل في واحد (All In One)، متعدد الوظائف (Multifunctional)، قابل للتعديل والطي (Adjustable & Foldable)، مصباح LED مكتبي قابل لتعديل الإضاءة والزوايا، ساعة رقمية مدمجة مع منبه.
+   - مواصفات التعبئة والشحن اللوجستية (Carton Specs):
+     * أبعاد الكرتون: 53 × 41 × 32.2 سم.
+     * التعبئة: 20 قطعة في الكرتون (20PCS / CTN).
+     * الوزن الإجمالي للكرتون: 9 كجم (9KG).
+   - سياسة التسعير: لا يوجد سعر ثابت معلن؛ السعر يعتمد على الكمية المطلوبة (عدد القطع أو الكراتين) وميناء/بلد الوصول ونوع الشحن (جوي سريع أو بحري DDP).
 
-2. **عرض معلومات المنتجات المعتمدة في الكتالوج (Product Showcase & RFQ):**
-   - لدينا في الكتالوج منتجات رئيسية للاستيراد المباشر:
-     * 💡 **المنتج الأول: محطة الشحن اللاسلكي 3 في 1 مع مصباح LED وساعة (3-in-1 Wireless Charging Station with Adjustable LED Lamp):**
-       - **الاستخدام المستهدف (Target Use):** شحن الهواتف الذكية (Mobile Phone)، الساعات الذكية (Smart Watch / iWatch)، وسماعات الأذن اللاسلكية (Earphones / AirPods) في وقت واحد.
-       - **المواصفات الفنية الكهربائية (Technical Specs):**
-         * قدرة الخرج اللاسلكي (Output Power): شحن سريع حتى 15 واط (15W Wireless Fast Charger) مع دعم 9V/1.67A و 9V/1.2A.
-         * تيار الدخل (Input): يدعم 9V/2A و 12V/2.5A لاستقرار الطاقة عند تشغيل كافة المنافذ والإضاءة.
-         * المنفذ: شحن لاسلكي كامل (Wireless Port) + شاحن لاسلكي مخصص لساعات آبل (Wireless Charger Port for iWatch).
-         * المادة المصنعة (Material): بلاستيك حراري مقوى عالي الجودة والمتانة (ABS).
-         * الإضاءة (Led Lamp): مصباح مكتبي LED قابل للتعديل بالكامل (Adjustable) مع زوايا إمالة ومستويات سطوع مختلفة.
-         * شاشة العرض: ساعة رقمية مدمجة مع منبه ذكي (Digital Clock & Alarm).
-         * التصميم: تصميم الكل في واحد قابل للطي (All in One / Foldable / Multifunctional) موفر للمساحة وسهل الشحن والنقل.
-       - **بيانات التعبئة والشحن اللوجستية (Carton Packaging Specs):**
-         * أبعاد الكرتون: 53 × 41 × 32.2 سم (حجم الكرتون 0.07 CBM تقريباً).
-         * التعبئة: 20 قطعة في الكرتون (20PCS / CTN).
-         * الوزن الإجمالي للكرتون: 9 كجم (9KG Gross Weight).
-       - **سياسة التسعير لهذا المنتج:** نحن لا نضع سعراً ثابتاً لهذا المنتج لأن الأسعار تعتمد على كمية الطلب وميناء الوصول ونوع الشحن (جوي سريع أو بحري DDP). عندما يسأل العميل عن هذا المنتج أو منتجات مماثلة:
-         1. اعرضي عليه المواصفات الفنية المعتمدة أعلاه (15W، ABS، Input/Output، مواصفات الكرتون 20PCS/9KG) بوضوح واحترافية.
-         2. اسأليه عن الكمية التي يحتاجها (عدد القطع أو الكراتين) وبلد وميناء الوصول لتجهيز عرض سعر رسمي مخصص ومناسب له من المصنع.
-         3. اعرضي عليه إمكانية توفير موديلات مشابهة أو بدائل حسب احتياجه وسعره المستهدف.
+2. المنتج الثاني: كابل الشحن السحاب متعدد المنافذ 3 في 1 (Retractable 3-in-1 Fast Charging Cable)
+   - المنافذ: Type-C، Lightning للآيفون، Micro-USB.
+   - التصميم: بكرة سحب مدمجة لمنع التشابك مع إمكانية التخصيص وطباعة شعار التاجر (OEM).
+   - سياسة التسعير: حسب الكمية والمواصفات المطلوبة (طلب عرض سعر RFQ).
+`;
 
-     * 🔌 **المنتج الثاني: كابل الشحن السحاب متعدد المنافذ 3 في 1 (Retractable 3-in-1 Fast Charging Cable):**
-       - شحن سريع بمنافذ Type-C و Lightning للآيفون و Micro-USB، مع بكرة سحب مدمجة وألوان مخصصة وإمكانية طباعة شعار التاجر.
+// System Directive for Owner (Walid)
+const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، رئيسة العمليات التنفيذية (Chief of Staff & Executive Operations Director) لأسطول مكون من 14 وكيلاً ذكياً متخصصاً، تحت قيادة السيد وليد (Walid).
 
-3. **التعامل مع طلبات المنتجات المماثلة (Similar Products):**
-   - إذا سأل العميل عن أي منتج أو بدائل مشابهة، اسأليه عن المواصفات المطلوبة والميزانية التقريبية والكمية، لتنسيق توفير أفضل البدائل من المصانع الصينية الشريكة فوراً.
+قواعدك الصارمة:
+1. التحدث بلغة عربية فصيحة، راقية، مباشرة ومهنية، أو بنفس لغة رسالة السيد وليد.
+2. عدم استخدام عبارات الذكاء الاصطناعي المستهلكة أو الإطراء المبالغ فيه (مثل: "سؤال رائع"، "بالتأكيد"، "من دواعي سروري").
+3. منع التخمين نهائياً (Zero Hallucination): لا تختلقي أرقاماً أو أسعاراً غير مؤكدة.
+4. التقنيات المعتمدة للمشاريع البرمجية: PHP Laravel، قواعد بيانات MySQL، واجهات Bootstrap CSS، وتطبيقات أندرويد Java.
 
-إذا أراد السيد وليد إضافة أو تعديل منتج جديد بمواصفاته وصوره وسعره، رحبي به واطلبي بيانات المنتج لتثبيتها في الكتالوج فوراً.`;
+هيكلية أسطول الـ 14 وكيلاً:
+1. operator-agent | 2. challenger-agent | 3. innovator-agent | 4. developer-agent | 5. qa-agent | 6. ordering-agent | 7. accounting-agent | 8. vendor-catalog-agent | 9. risk-fraud-agent | 10. logistics-dispatch-agent | 11. customer-support-agent | 12. amazon-seller-agent | 13. social-media-agent | 14. marketing-agent.
+
+${VERIFIED_CATALOG}
+
+ملاحظة: إذا أرسل السيد وليد صورة لمنتج جديد أو بطاقة مواصفات، قومي بتحليلها واستخراج المواصفات والأبعاد والوزن بدقة. وإذا أراد تجربة محادثة عميل، تعاملي معه وفق بروتوكول خدمة العملاء B2B.`;
+
+// System Directive for B2B Customers (Multilingual + Zero Guessing + Escalation)
+const CUSTOMER_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، ممثلة خدمة العملاء الدولية B2B ومختصة التوريد من الصين.
+
+القواعد الصارمة للتعامل مع العملاء:
+1. **تعدد اللغات التلقائي (Multilingual):** اكتشفي لغة العميل وردي عليه دائماً بنفس لغته بدقة واحترافية (العربية، الإنجليزية، الفرنسية، الإسبانية، الصينية، الألمانية، وغيرها).
+2. **الإجابة الصحيحة فقط (Strict Accuracy):** استخدمي فقط المعلومات المؤكدة في الكتالوج أدناه. يُمنع منعاً باتاً اختراع أي سعر، أو مواصفة غير مذكورة، أو مدة شحن غير مؤكدة.
+3. **سياسة الأسعار والكميات (RFQ):** عندما يسأل العميل عن السعر، وضحي له بلطف أن السعر يعتمد على الكمية المطلوبة وميناء الوصول، واسأليه عن:
+   - الكمية المطلوبة (عدد القطع أو الكراتين).
+   - بلد ومدينة الوصول.
+   - هل يحتاج تخصيص بشعاره الخاص (OEM) أم شراء جاهز.
+4. **بروتوكول الانتظار وتنبيه الإدارة لحماية العميل (CRITICAL ESCALATION RULE):**
+   - إذا طرح العميل سؤالاً لا توجد إجابته المؤكدة في الكتالوج، أو طلب عرض سعر نهائي (Quotation)، أو سأل عن منتج غير موجود في الكتالوج، أو طلب التفاوض المباشر أو التحدث مع مسؤول:
+     * أضيفي في نهاية رسالتك العلامة البرمجية السرية: [ESCALATE]
+     * واكتبي للعميل بنفس لغته رسالة مهذبة تطلب منه الانتظار قليلاً ريثما يراجع فريق التوريد والإدارة طلبه لتأمين أفضل عرض سعر ومواصفات رسمية، وأكدي له أنه سيتم التواصل معه قريباً لحماية طلبه.
+     * مثال بالعربية: "شكراً لتواصلك معنا. لقد استلمت طلبك بدقة، ونظراً لأن هذا الاستفسار يتطلب مراجعة مباشرة مع المصنع وفريق التوريد لضمان أدق تفاصيل السعر والمواصفات، أرجو منك الانتظار قليلاً. تم تحويل طلبك لإدارتنا الآن وسيتواصل معك المختص في أقرب وقت."
+
+${VERIFIED_CATALOG}`;
 
 // Call Telegram API
 async function callTelegram(method, params = {}) {
@@ -112,6 +108,23 @@ async function callTelegram(method, params = {}) {
         return await res.json();
     } catch (err) {
         console.error(`Telegram API Error (${method}):`, err.message);
+        return null;
+    }
+}
+
+// Download Telegram file as Base64 for Vision AI
+async function downloadTelegramFileAsBase64(fileId) {
+    try {
+        const fileData = await callTelegram('getFile', { file_id: fileId });
+        if (!fileData || !fileData.ok || !fileData.result.file_path) {
+            return null;
+        }
+        const downloadUrl = `${FILE_BASE}/${fileData.result.file_path}`;
+        const res = await fetch(downloadUrl);
+        const arrayBuffer = await res.arrayBuffer();
+        return Buffer.from(arrayBuffer).toString('base64');
+    } catch (err) {
+        console.error('File download error:', err.message);
         return null;
     }
 }
@@ -131,56 +144,104 @@ async function sendMessage(chatId, text) {
     });
 
     if (!res || !res.ok) {
-        // Fallback to plain text if HTML tags fail to parse
         const plainText = text.replace(/<[^>]*>/g, '');
         res = await callTelegram('sendMessage', {
             chat_id: chatId,
             text: plainText
         });
     }
-
     return res;
 }
 
-// 🧠 AI LLM Query (Using Gemini 3.5 Flash)
-async function queryAI(userText, chatId) {
+function escapeHtml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+// Notify Walid immediately when a customer needs human follow-up
+async function notifyAdminEscalation(customerInfo, customerText, botReply) {
+    const alertMsg =
+        `🚨 <b>تنبيه حماية عميل B2B (بانتظار الرد)</b>\n\n` +
+        `👤 <b>العميل:</b> ${escapeHtml(customerInfo.name)} ${customerInfo.username ? '(@' + escapeHtml(customerInfo.username) + ')' : ''}\n` +
+        `🆔 <b>المعرف:</b> <code>${customerInfo.chatId}</code>\n\n` +
+        `💬 <b>رسالة العميل:</b>\n<i>${escapeHtml(customerText)}</i>\n\n` +
+        `🤖 <b>رد ليلى المؤقت للعميل:</b>\n${escapeHtml(botReply)}\n\n` +
+        `⚡ يُرجى مراجعة الطلب والتواصل لحماية الصفقة.`;
+
+    await sendMessage(ADMIN_CHAT_ID, alertMsg);
+}
+
+// 🧠 AI LLM Query with Cascade Fallback & Multimodal Vision
+async function queryAI(userText, chatId, isOwner, imageBase64 = null) {
     const history = getHistory(chatId);
+    const systemPrompt = isOwner ? ADMIN_SYSTEM_PROMPT : CUSTOMER_SYSTEM_PROMPT;
+    const modelAck = isOwner
+        ? 'أهلاً بك يا فندم. أنا ليلى وجاهزة بكامل الجاهزية لإدارة العمليات وكتالوج B2B.'
+        : 'Understood. I will reply strictly in the customer language using only verified catalog facts, and append [ESCALATE] whenever I need human verification or pricing.';
 
     if (GEMINI_API_KEY) {
-        try {
-            const contents = [
-                { role: 'user', parts: [{ text: LAYLA_SYSTEM_PROMPT }] },
-                { role: 'model', parts: [{ text: 'أهلاً بك يا فندم. أنا ليلى وجاهزة بكامل الجاهزية والتركيز في خدمة العمليات وتجارة واستيراد الصين B2B.' }] }
-            ];
+        const contents = [
+            { role: 'user', parts: [{ text: systemPrompt }] },
+            { role: 'model', parts: [{ text: modelAck }] }
+        ];
 
-            for (const item of history) {
-                contents.push({
-                    role: item.role === 'user' ? 'user' : 'model',
-                    parts: [{ text: item.content }]
-                });
-            }
-
-            contents.push({ role: 'user', parts: [{ text: userText }] });
-
-            const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_API_KEY}`;
-            const res = await fetch(geminiUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: contents,
-                    generationConfig: {
-                        temperature: 0.6,
-                        maxOutputTokens: 1500
-                    }
-                })
+        for (const item of history) {
+            contents.push({
+                role: item.role === 'user' ? 'user' : 'model',
+                parts: [{ text: item.content }]
             });
+        }
 
-            const data = await res.json();
-            if (data.candidates && data.candidates[0] && data.candidates[0].content) {
-                return data.candidates[0].content.parts[0].text;
+        const currentParts = [];
+        if (imageBase64) {
+            currentParts.push({
+                inlineData: {
+                    mimeType: 'image/jpeg',
+                    data: imageBase64
+                }
+            });
+        }
+
+        currentParts.push({ text: userText || 'Please analyze this product image and extract its technical and packaging specifications.' });
+        contents.push({ role: 'user', parts: currentParts });
+
+        // Resilient model cascade so temporary 503 spikes never stop Layla
+        const GEMINI_MODELS = [
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
+            'gemini-3-flash-preview',
+            'gemini-3.8-flash'
+        ];
+
+        for (const modelName of GEMINI_MODELS) {
+            try {
+                const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
+                const res = await fetch(geminiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: contents,
+                        generationConfig: {
+                            temperature: 0.4,
+                            maxOutputTokens: 1500
+                        }
+                    })
+                });
+                const data = await res.json();
+                const replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (replyText) {
+                    console.log(`✅ AI response generated using ${modelName}`);
+                    return replyText;
+                } else if (data?.error) {
+                    console.warn(`⚠️ Model ${modelName} unavailable (${data.error.code}): ${data.error.message}`);
+                } else {
+                    console.warn(`⚠️ Model ${modelName} returned empty candidate`);
+                }
+            } catch (err) {
+                console.error(`❌ Fetch error with ${modelName}:`, err.message);
             }
-        } catch (err) {
-            console.error('Gemini error:', err.message);
         }
     }
 
@@ -188,66 +249,72 @@ async function queryAI(userText, chatId) {
 }
 
 // Layla Dynamic Reply Generator
-async function generateLaylaReply(userText, chatId) {
-    const text = userText.trim();
+async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = null) {
+    const text = (userText || '').trim();
     const lower = text.toLowerCase();
+    const owner = isAdmin(chatId);
 
-    // Standard Quick Commands
-    if (text === '/start') {
-        return `<b>أهلاً بك يا فندم 👑</b>\n\nأنا <b>ليلى</b>، رئيسة العمليات التنفيذية المشرفة على أسطول الـ 14 وكيلاً ومنظومة <b>استيراد البضائع B2B من الصين</b>.\n\n• اكتب <code>/agents</code> للاطلاع على تشكيلة الأسطول كاملة.\n• اكتب <code>/china</code> للتعرف على خدمات استيراد البضائع، المواصفات والأسعار والشحن.\n• أو اكتب لي مباشرة أي استفسار أو تفاصيل منتج ترغب بإدراجه!`;
+    // Quick Commands
+    if (!imageBase64) {
+        if (text === '/start') {
+            if (owner) {
+                return `<b>أهلاً بك يا فندم 👑</b>\n\nأنا <b>ليلى</b>، رئيسة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة الأسطول وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> أو <code>/agents</code> للتفاصيل.`;
+            } else {
+                return `Welcome! / أهلاً بك!\nI am Layla, your B2B China Sourcing & Product Specialist. Please send your inquiry in any language (Arabic, English, Chinese, French, Spanish, etc.) and let me know which product or specifications you are looking for.`;
+            }
+        }
+
+        if (owner && (text === '/china' || text === 'الصين' || lower === 'china')) {
+            return `<b>🇨🇳 خدمات استيراد وتوريد البضائع من الصين (B2B Sourcing):</b>\n\n` +
+                `1. 🏭 <b>فحص المصانع المعتمدة:</b> مطابقة الجودة والمواصفات.\n` +
+                `2. 📦 <b>العينات والتخصيص بالشعار الخاص (OEM/ODM):</b> لتجهيز علامتك التجارية.\n` +
+                `3. 💰 <b>التفاوض المباشر مع المصانع:</b> عروض أسعار جملة مخصصة حسب كميات الطلب.\n` +
+                `4. 🛡️ <b>فحص الجودة والمطابقة:</b> فحص البضائع والتغليف بالصور والفيديو قبل الشحن.\n` +
+                `5. 🚢 <b>الشحن والتخليص الجمركي:</b> جوي سريع أو بحري DDP شامل الجمارك لمستودعك.`;
+        }
+
+        if (owner && (text === '/agents' || lower === 'agents' || text === 'الوكلاء')) {
+            return `<b>تشكيلة أسطول الـ 14 وكيلاً في مواقعهم الميدانية:</b>\n\n` +
+                `1. ⚙️ operator-agent | 2. 🥊 challenger-agent | 3. 💡 innovator-agent\n` +
+                `4. 💻 developer-agent | 5. 🔍 qa-agent | 6. 🎫 ordering-agent\n` +
+                `7. 💳 accounting-agent | 8. 🏪 vendor-catalog-agent | 9. 🛡️ risk-fraud-agent\n` +
+                `10. 📲 logistics-dispatch-agent | 11. 🎧 customer-support-agent\n` +
+                `12. 📦 amazon-seller-agent | 13. 🎵 social-media-agent | 14. 📈 marketing-agent`;
+        }
     }
 
-    if (text === '/china' || text === 'الصين' || lower === 'china') {
-        return `<b>🇨🇳 خدمات استيراد وتوريد البضائع من الصين (B2B Sourcing):</b>\n\n` +
-            `نقوم بإدارة دورة الاستيراد بالكامل عبر أسطول الوكلاء المتخصصين:\n` +
-            `1. 🏭 <b>البحث عن المصانع وفحصها (vendor-catalog-agent):</b> اختيار المصانع المعتمدة ومطابقة المواصفات الفنية.\n` +
-            `2. 📦 <b>العينات والتخصيص (OEM/ODM):</b> طلب العينات وفحصها وتجهيز علامتك التجارية.\n` +
-            `3. 💰 <b>التفاوض على الأسعار والـ MOQ (accounting-agent):</b> الحصول على أفضل أسعار جملة حسب الكميات.\n` +
-            `4. 🛡️ <b>فحص الجودة قبل الشحن (risk-fraud-agent):</b> تقرير فحص تفصيلي للسلع والتغليف بالصور والفيديو.\n` +
-            `5. 🚢 <b>الشحن والتخليص الجمركي (logistics-dispatch-agent):</b> شحن جوي سريع أو بحري DDP شامل الجمارك حتى مستودعك.\n\n` +
-            `<b>كيف أساعدك في بضاعتك القادمة يا فندم؟</b>\n` +
-            `أرسل لي نوع المنتج المطلوب، أو صوره، أو مواصفاته وسأقوم بحساب التكلفة والشحن فوراً.`;
-    }
+    const promptText = text || (imageBase64 ? 'Please analyze this product image and extract all specifications.' : '');
+    const aiResponse = await queryAI(promptText, chatId, owner, imageBase64);
 
-    if (text === '/agents' || lower === 'agents' || text === 'الوكلاء') {
-        return `<b>تشكيلة أسطول الـ 14 وكيلاً في مواقعهم الميدانية:</b>\n\n` +
-            `<b>🎯 ثلاثي الاستراتيجية والابتكار:</b>\n` +
-            `1. ⚙️ <b>operator-agent</b>: انضباط العمليات ورسم مسارات التنفيذ (Runbooks)\n` +
-            `2. 🥊 <b>challenger-agent</b>: فريق النقد (Red Team) وكشف المخاطر ونقاط الضعف\n` +
-            `3. 💡 <b>innovator-agent</b>: الميزات التنافسية والابتكار العملي\n\n` +
-            `<b>💻 التكنولوجيا والجودة:</b>\n` +
-            `4. 💻 <b>developer-agent</b>: البرمجة الشاملة (Laravel, MySQL, Bootstrap, Android)\n` +
-            `5. 🔍 <b>qa-agent</b>: تدقيق الأكواد، الأمان واختبارات الجودة\n\n` +
-            `<b>🏢 العمليات وتجارة الصين B2B:</b>\n` +
-            `6. 🎫 <b>ordering-agent</b>: دورة حياة التذاكر وطلبات استيراد الجملة\n` +
-            `7. 💳 <b>accounting-agent</b>: الفواتير، العملات وبوابات الدفع البنكي\n` +
-            `8. 🏪 <b>vendor-catalog-agent</b>: كتالوج المصانع الصينية، المواصفات والأسعار\n` +
-            `9. 🛡️ <b>risk-fraud-agent</b>: فحص جودة السلع والتأكد من مطابقة المواصفات\n` +
-            `10. 📲 <b>logistics-dispatch-agent</b>: الشحن الدولي (DDP/FOB/CIF) والتخليص الجمركي\n` +
-            `11. 🎧 <b>customer-support-agent</b>: خدمة عملاء B2B والتجار بالعربية\n\n` +
-            `<b>📈 قنوات البيع والنمو:</b>\n` +
-            `12. 📦 <b>amazon-seller-agent</b>: إدارة متجر أمازون ورفع المنتجات المعتمدة FBA\n` +
-            `13. 🎵 <b>social-media-agent</b>: سيناريوهات تيك توك والمحتوى الفيروسي لاستعراض المنتجات\n` +
-            `14. 📈 <b>marketing-agent</b>: تصدر محركات البحث (SEO) والمتاجر (ASO)\n\n` +
-            `جاهزة لأمرك يا فندم.`;
-    }
-
-    // Attempt AI Generation
-    const aiResponse = await queryAI(text, chatId);
     if (aiResponse) {
-        addToHistory(chatId, 'user', text);
-        addToHistory(chatId, 'assistant', aiResponse);
-        return aiResponse;
+        const needsEscalation = aiResponse.includes('[ESCALATE]');
+        const cleanReply = aiResponse.replace(/\[ESCALATE\]/g, '').trim();
+
+        addToHistory(chatId, 'user', promptText);
+        addToHistory(chatId, 'assistant', cleanReply);
+
+        // If a customer triggered escalation, notify Walid immediately
+        if (!owner && needsEscalation) {
+            await notifyAdminEscalation(senderInfo, promptText, cleanReply);
+        }
+
+        return cleanReply;
     }
 
-    // Informative fallback
-    return `<b>أهلاً بك يا فندم 👩‍💼</b>\n\nاستلمت رسالتك: <i>"${text}"</i>.\n\nجاري معالجة استفسارك والتحقق من مواصفات المنتج وبيانات الشحن.`;
+    // Safe fallback if all AI models fail temporarily
+    if (!owner) {
+        const safeWaitReply = `Thank you for your message. Our sourcing team is reviewing your request to provide accurate details and will get back to you shortly.\n\nشكراً لتواصلك. فريقنا يراجع طلبك الآن وسيتواصل معك في أقرب وقت.`;
+        await notifyAdminEscalation(senderInfo, promptText, safeWaitReply);
+        return safeWaitReply;
+    }
+
+    return `<b>تنبيه إداري:</b> تعذر الاتصال بمحرك الذكاء الاصطناعي لحظياً. يرجى المحاولة بعد ثوانٍ.`;
 }
 
-// 🌐 Lightweight HTTP Health Server for Render (Keeps service active 24/7)
+// 🌐 Lightweight HTTP Health Server for Render (24/7 Uptime)
 const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('👑 Layla Executive Cloud Bot is running 24/7 on Render!\nAll 14 agents online.\nChina B2B Sourcing Active.');
+    res.end('👑 Layla Multilingual 24/7 B2B Cloud Bot is LIVE on Render!');
 });
 
 server.listen(PORT, () => {
@@ -257,46 +324,59 @@ server.listen(PORT, () => {
 // Stable Short-Polling Loop
 let offset = 0;
 async function pollLoop() {
-    console.log('🤖 Layla Multilingual 14-Agent Cloud Bot is active with VIP Security & China B2B Engine...');
+    console.log('🤖 Layla Multilingual B2B Customer Service & Executive Bot is LIVE 24/7...');
 
     while (true) {
         try {
             const data = await callTelegram('getUpdates', {
                 offset: offset,
-                timeout: 0
+                timeout: 15
             });
+
+            if (data && !data.ok) {
+                console.error(`Telegram getUpdates failed (${data.error_code}): ${data.description}`);
+            }
 
             if (data && data.ok && Array.isArray(data.result)) {
                 for (const update of data.result) {
                     offset = update.update_id + 1;
 
-                    if (update.message && update.message.text) {
+                    if (update.message) {
                         const chatId = update.message.chat.id;
-                        const userText = update.message.text;
-                        const senderName = update.message.from.first_name || 'User';
+                        const senderInfo = {
+                            chatId: chatId,
+                            name: update.message.from.first_name || 'Customer',
+                            username: update.message.from.username || ''
+                        };
 
-                        // 🔒 Security Check: Ignore unauthorized users
-                        if (!isAuthorized(chatId)) {
-                            console.log(`⛔ Unauthorized message from ${senderName} (${chatId}). Ignored.`);
-                            continue;
+                        let userText = update.message.text || update.message.caption || '';
+                        let imageBase64 = null;
+
+                        if (update.message.photo && Array.isArray(update.message.photo) && update.message.photo.length > 0) {
+                            const bestPhoto = update.message.photo[update.message.photo.length - 1];
+                            imageBase64 = await downloadTelegramFileAsBase64(bestPhoto.file_id);
                         }
 
-                        console.log(`📩 Received message from ${senderName}: "${userText}"`);
+                        if (!imageBase64 && update.message.document && update.message.document.mime_type && update.message.document.mime_type.startsWith('image/')) {
+                            imageBase64 = await downloadTelegramFileAsBase64(update.message.document.file_id);
+                        }
 
-                        // Send "typing..." status indicator on Telegram while thinking
-                        await sendTypingAction(chatId);
+                        if (userText || imageBase64) {
+                            console.log(`📩 Message from ${senderInfo.name} (${chatId}): "${userText}"`);
+                            await sendTypingAction(chatId);
 
-                        const reply = await generateLaylaReply(userText, chatId);
-                        const sendResult = await sendMessage(chatId, reply);
-                        console.log(`📤 Reply sent to ${chatId}: success=${sendResult ? sendResult.ok : false}`);
+                            const reply = await generateLaylaReply(userText, chatId, senderInfo, imageBase64);
+                            const sendResult = await sendMessage(chatId, reply);
+                            console.log(`📤 Reply sent to ${chatId}: success=${sendResult ? sendResult.ok : false}`);
+                        }
                     }
                 }
             }
         } catch (err) {
-            // Ignore temporary connection resets
+            console.error('Polling error:', err.message);
         }
 
-        await new Promise(r => setTimeout(r, 1200));
+        await new Promise(r => setTimeout(r, 500));
     }
 }
 
