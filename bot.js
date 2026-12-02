@@ -6,12 +6,24 @@ const http = require('http');
 const PORT = process.env.PORT || 3000;
 
 // Telegram Bot Token
-const TOKEN = process.env.TELEGRAM_API_TOKEN || "9241496897:AAF9iZIaA0WE_jPE2o0G96Nw2Ax_t9IkWwQ";
+const TOKEN = process.env.TELEGRAM_API_TOKEN;
+if (!TOKEN) {
+    throw new Error('TELEGRAM_API_TOKEN is required');
+}
 const API_BASE = `https://api.telegram.org/bot${TOKEN}`;
 const FILE_BASE = `https://api.telegram.org/file/bot${TOKEN}`;
 
 // Gemini API Key
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "AQ.Ab8RN6Lg2dDiCFoJ6petDjMDtsZ8f925Loo_4DY8MF9TRdPUSg";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+if (!GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY is required');
+}
+
+const runtimeStatus = {
+    telegram: 'starting',
+    gemini: 'starting',
+    uptimeStartedAt: new Date().toISOString()
+};
 
 // Admin / Owner Telegram ID (Walid)
 const ADMIN_CHAT_ID = 1667811770;
@@ -173,6 +185,61 @@ async function notifyAdminEscalation(customerInfo, customerText, botReply) {
     await sendMessage(ADMIN_CHAT_ID, alertMsg);
 }
 
+let geminiModelCache = null;
+async function getGeminiModels() {
+    if (geminiModelCache) {
+        return geminiModelCache;
+    }
+
+    const configuredModels = (process.env.GEMINI_MODELS || '')
+        .split(',')
+        .map(model => model.trim())
+        .filter(Boolean);
+
+    try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}`);
+        const data = await res.json();
+
+        if (res.ok && Array.isArray(data.models)) {
+            const available = data.models
+                .filter(model => Array.isArray(model.supportedGenerationMethods)
+                    && model.supportedGenerationMethods.includes('generateContent'))
+                .map(model => model.name.replace(/^models\//, ''))
+                .filter(name => name.includes('gemini') && name.includes('flash'));
+
+            const preference = [
+                'gemini-2.5-flash-lite',
+                'gemini-2.5-flash',
+                'gemini-2.0-flash-lite',
+                'gemini-2.0-flash',
+                'gemini-1.5-flash'
+            ];
+
+            const prioritized = [
+                ...preference.filter(name => available.includes(name)),
+                ...available.filter(name => !preference.includes(name))
+            ];
+
+            geminiModelCache = [...new Set([...configuredModels, ...prioritized])];
+            runtimeStatus.gemini = geminiModelCache.length ? 'ready' : 'no-flash-model';
+            return geminiModelCache;
+        }
+    } catch (err) {
+        console.error('Gemini model discovery error:', err.message);
+    }
+
+    geminiModelCache = [...new Set([
+        ...configuredModels,
+        'gemini-2.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash-lite',
+        'gemini-2.0-flash',
+        'gemini-1.5-flash'
+    ])];
+    runtimeStatus.gemini = 'fallback-model-list';
+    return geminiModelCache;
+}
+
 // 🧠 AI LLM Query with Cascade Fallback & Multimodal Vision
 async function queryAI(userText, chatId, isOwner, imageBase64 = null) {
     const history = getHistory(chatId);
@@ -207,13 +274,8 @@ async function queryAI(userText, chatId, isOwner, imageBase64 = null) {
         currentParts.push({ text: userText || 'Please analyze this product image and extract its technical and packaging specifications.' });
         contents.push({ role: 'user', parts: currentParts });
 
-        // Resilient model cascade so temporary 503 spikes never stop Layla
-        const GEMINI_MODELS = [
-            'gemini-3.1-flash-lite',
-            'gemini-3.5-flash-lite',
-            'gemini-3-flash-preview',
-            'gemini-3.8-flash'
-        ];
+        // Discover available fast models instead of relying on a stale hardcoded list.
+        const GEMINI_MODELS = await getGeminiModels();
 
         for (const modelName of GEMINI_MODELS) {
             try {
@@ -313,12 +375,20 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
 
 // 🌐 Lightweight HTTP Health Server for Render (24/7 Uptime)
 const server = http.createServer((req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('👑 Layla Multilingual 24/7 B2B Cloud Bot is LIVE on Render!');
-});
+    if (req.url === '/health' || req.url === '/healthz') {
+        res.writeHead(runtimeStatus.telegram === 'ready' ? 200 : 503, {
+            'Content-Type': 'application/json; charset=utf-8'
+        });
+        res.end(JSON.stringify({
+            status: runtimeStatus.telegram === 'ready' ? 'ok' : 'starting',
+            ...runtimeStatus,
+            uptimeSeconds: Math.floor((Date.now() - new Date(runtimeStatus.uptimeStartedAt).getTime()) / 1000)
+        }));
+        return;
+    }
 
-server.listen(PORT, () => {
-    console.log(`🌐 HTTP Health Server listening on port ${PORT}`);
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Layla B2B Cloud Bot');
 });
 
 // Stable Short-Polling Loop
@@ -376,8 +446,30 @@ async function pollLoop() {
             console.error('Polling error:', err.message);
         }
 
-        await new Promise(r => setTimeout(r, 500));
+        await new Promise(r => setTimeout(r, 1000));
     }
 }
 
-pollLoop();
+async function startRuntime() {
+    const botInfo = await callTelegram('getMe');
+    if (!botInfo || !botInfo.ok) {
+        throw new Error(`Telegram authentication failed: ${botInfo?.description || 'getMe returned no valid response'}`);
+    }
+
+    runtimeStatus.telegram = 'ready';
+    console.log(`✅ Telegram bot connected: @${botInfo.result.username}`);
+
+    await getGeminiModels();
+    console.log(`✅ Gemini service ready with ${geminiModelCache.length} candidate model(s)`);
+
+    server.listen(PORT, () => {
+        console.log(`🌐 HTTP Health Server listening on port ${PORT}`);
+    });
+
+    pollLoop();
+}
+
+startRuntime().catch(err => {
+    console.error('❌ Layla startup failed:', err.message);
+    process.exitCode = 1;
+});
