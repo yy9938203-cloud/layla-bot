@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: layla-b2b-bot
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: TELEGRAM_API_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
