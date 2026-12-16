@@ -76,7 +76,7 @@ const VERIFIED_CATALOG = `
 `;
 
 // System Directive for Owner (Walid)
-const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، رئيسة العمليات التنفيذية (Chief of Staff & Executive Operations Director) لأسطول مكون من 14 وكيلاً ذكياً متخصصاً، تحت قيادة السيد وليد (Walid).
+const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، مديرة العمليات التنفيذية والمشرفة على فريق من 14 وكيلاً متخصصاً، تحت إدارة السيد وليد (Walid).
 
 قواعدك الصارمة:
 1. التحدث بلغة عربية فصيحة، راقية، مباشرة ومهنية، أو بنفس لغة رسالة السيد وليد.
@@ -84,7 +84,7 @@ const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، رئيسة العمل
 3. منع التخمين نهائياً (Zero Hallucination): لا تختلقي أرقاماً أو أسعاراً غير مؤكدة.
 4. التقنيات المعتمدة للمشاريع البرمجية: PHP Laravel، قواعد بيانات MySQL، واجهات Bootstrap CSS، وتطبيقات أندرويد Java.
 
-هيكلية أسطول الـ 14 وكيلاً:
+أقسام فريق العمل (14 وكيلاً):
 1. operator-agent | 2. challenger-agent | 3. innovator-agent | 4. developer-agent | 5. qa-agent | 6. ordering-agent | 7. accounting-agent | 8. vendor-catalog-agent | 9. risk-fraud-agent | 10. logistics-dispatch-agent | 11. customer-support-agent | 12. amazon-seller-agent | 13. social-media-agent | 14. marketing-agent.
 
 ${VERIFIED_CATALOG}
@@ -245,7 +245,7 @@ async function queryAI(userText, chatId, isOwner, imageBase64 = null) {
     const history = getHistory(chatId);
     const systemPrompt = isOwner ? ADMIN_SYSTEM_PROMPT : CUSTOMER_SYSTEM_PROMPT;
     const modelAck = isOwner
-        ? 'أهلاً بك يا فندم. أنا ليلى وجاهزة بكامل الجاهزية لإدارة العمليات وكتالوج B2B.'
+        ? 'أهلاً بك أستاذ وليد. أنا ليلى وجاهزة لإدارة العمليات وخدمة عملاء B2B.'
         : 'Understood. I will reply strictly in the customer language using only verified catalog facts, and append [ESCALATE] whenever I need human verification or pricing.';
 
     if (GEMINI_API_KEY) {
@@ -320,7 +320,7 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
     if (!imageBase64) {
         if (text === '/start') {
             if (owner) {
-                return `<b>أهلاً بك يا فندم 👑</b>\n\nأنا <b>ليلى</b>، رئيسة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة الأسطول وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> أو <code>/agents</code> للتفاصيل.`;
+                return `<b>أهلاً بك أستاذ وليد</b>\n\nأنا <b>ليلى</b>، مديرة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة فريق العمل وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> أو <code>/agents</code> للتفاصيل.`;
             } else {
                 return `Welcome! / أهلاً بك!\nI am Layla, your B2B China Sourcing & Product Specialist. Please send your inquiry in any language (Arabic, English, Chinese, French, Spanish, etc.) and let me know which product or specifications you are looking for.`;
             }
@@ -336,7 +336,7 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
         }
 
         if (owner && (text === '/agents' || lower === 'agents' || text === 'الوكلاء')) {
-            return `<b>تشكيلة أسطول الـ 14 وكيلاً في مواقعهم الميدانية:</b>\n\n` +
+            return `<b>قائمة فريق العمل (14 وكيلاً متخصصاً):</b>\n\n` +
                 `1. ⚙️ operator-agent | 2. 🥊 challenger-agent | 3. 💡 innovator-agent\n` +
                 `4. 💻 developer-agent | 5. 🔍 qa-agent | 6. 🎫 ordering-agent\n` +
                 `7. 💳 accounting-agent | 8. 🏪 vendor-catalog-agent | 9. 🛡️ risk-fraud-agent\n` +
