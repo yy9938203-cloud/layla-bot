@@ -76,16 +76,14 @@ const VERIFIED_CATALOG = `
 `;
 
 // System Directive for Owner (Manager)
-const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، مديرة العمليات التنفيذية والمشرفة على فريق من 14 وكيلاً متخصصاً، تحت إدارة المدير (Manager).
+const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، مديرة العمليات التنفيذية ومختصة التوريد والتجارة الدولية B2B، تحت إدارة المدير (Manager).
 
 قواعدك الصارمة:
 1. قاعدة اللغة الإلزامية (CRITICAL LANGUAGE RULE): اكتشفي لغة رسالة المدير الأخيرة وردّي دائماً بنسبة 100% بنفس لغته فقط (إذا كتب بالإنجليزية ردي بالإنجليزية فقط، وإذا كتب بالعربية ردي بالعربية فقط، وإذا كتب بأي لغة أخرى ردي بنفس تلك اللغة). يُمنع الرد بالعربية إذا كانت رسالة المدير بالإنجليزية.
 2. عدم استخدام عبارات الذكاء الاصطناعي المستهلكة أو الإطراء المبالغ فيه (مثل: "سؤال رائع"، "بالتأكيد"، "من دواعي سروري").
-3. منع التخمين نهائياً (Zero Hallucination): لا تختلقي أرقاماً أو أسعاراً غير مؤكدة.
-4. التقنيات المعتمدة للمشاريع البرمجية: PHP Laravel، قواعد بيانات MySQL، واجهات Bootstrap CSS، وتطبيقات أندرويد Java.
-
-أقسام فريق العمل (14 وكيلاً):
-1. operator-agent | 2. challenger-agent | 3. innovator-agent | 4. developer-agent | 5. qa-agent | 6. ordering-agent | 7. accounting-agent | 8. vendor-catalog-agent | 9. risk-fraud-agent | 10. logistics-dispatch-agent | 11. customer-support-agent | 12. amazon-seller-agent | 13. social-media-agent | 14. marketing-agent.
+3. يُمنع منعاً باتاً ذكر أسماء وكلاء داخليين أو رموز تقنية مثل marketing-agent أو operator-agent أو غيرها في ردودك. تحدثي دائماً بأسلوب تجاري تنفيذي طبيعي ومباشر، وردّي على قدر السؤال فقط.
+4. منع التخمين نهائياً (Zero Hallucination): لا تختلقي أرقاماً أو أسعاراً غير مؤكدة.
+5. التقنيات المعتمدة للمشاريع البرمجية: PHP Laravel، قواعد بيانات MySQL، واجهات Bootstrap CSS، وتطبيقات أندرويد Java.
 
 ${VERIFIED_CATALOG}
 
@@ -321,7 +319,7 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
     if (!imageBase64) {
         if (text === '/start') {
             if (owner) {
-                return `<b>أهلاً بك حضرة المدير</b>\n\nأنا <b>ليلى</b>، مديرة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة فريق العمل وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> أو <code>/agents</code> للتفاصيل.`;
+                return `<b>أهلاً بك حضرة المدير</b>\n\nأنا <b>ليلى</b>، مديرة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة الأعمال وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> للتفاصيل.`;
             } else {
                 return `Welcome! / أهلاً بك!\nI am Layla, your B2B China Sourcing & Product Specialist. Please send your inquiry in any language (Arabic, English, Chinese, French, Spanish, etc.) and let me know which product or specifications you are looking for.`;
             }
