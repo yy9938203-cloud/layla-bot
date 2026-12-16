@@ -25,7 +25,7 @@ const runtimeStatus = {
     uptimeStartedAt: new Date().toISOString()
 };
 
-// Admin / Owner Telegram ID (Walid)
+// Admin / Owner Telegram ID (Manager)
 const ADMIN_CHAT_ID = 1667811770;
 
 function isAdmin(chatId) {
@@ -75,11 +75,11 @@ const VERIFIED_CATALOG = `
    - سياسة التسعير: حسب الكمية والمواصفات المطلوبة (طلب عرض سعر RFQ).
 `;
 
-// System Directive for Owner (Walid)
-const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، مديرة العمليات التنفيذية والمشرفة على فريق من 14 وكيلاً متخصصاً، تحت إدارة السيد وليد (Walid).
+// System Directive for Owner (Manager)
+const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، مديرة العمليات التنفيذية والمشرفة على فريق من 14 وكيلاً متخصصاً، تحت إدارة المدير (Manager).
 
 قواعدك الصارمة:
-1. التحدث بلغة عربية فصيحة، راقية، مباشرة ومهنية، أو بنفس لغة رسالة السيد وليد.
+1. التحدث بلغة عربية فصيحة، راقية، مباشرة ومهنية، أو بنفس لغة رسالة المدير.
 2. عدم استخدام عبارات الذكاء الاصطناعي المستهلكة أو الإطراء المبالغ فيه (مثل: "سؤال رائع"، "بالتأكيد"، "من دواعي سروري").
 3. منع التخمين نهائياً (Zero Hallucination): لا تختلقي أرقاماً أو أسعاراً غير مؤكدة.
 4. التقنيات المعتمدة للمشاريع البرمجية: PHP Laravel، قواعد بيانات MySQL، واجهات Bootstrap CSS، وتطبيقات أندرويد Java.
@@ -89,7 +89,7 @@ const ADMIN_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، مديرة العمل
 
 ${VERIFIED_CATALOG}
 
-ملاحظة: إذا أرسل السيد وليد صورة لمنتج جديد أو بطاقة مواصفات، قومي بتحليلها واستخراج المواصفات والأبعاد والوزن بدقة. وإذا أراد تجربة محادثة عميل، تعاملي معه وفق بروتوكول خدمة العملاء B2B.`;
+ملاحظة: إذا أرسل المدير صورة لمنتج جديد أو بطاقة مواصفات، قومي بتحليلها واستخراج المواصفات والأبعاد والوزن بدقة. وإذا أراد تجربة محادثة عميل، تعاملي معه وفق بروتوكول خدمة العملاء B2B.`;
 
 // System Directive for B2B Customers (Multilingual + Zero Guessing + Escalation)
 const CUSTOMER_SYSTEM_PROMPT = `أنتِ "ليلى" (Layla)، ممثلة خدمة العملاء الدولية B2B ومختصة التوريد من الصين.
@@ -172,7 +172,7 @@ function escapeHtml(str) {
         .replace(/>/g, '&gt;');
 }
 
-// Notify Walid immediately when a customer needs human follow-up
+// Notify Manager immediately when a customer needs human follow-up
 async function notifyAdminEscalation(customerInfo, customerText, botReply) {
     const alertMsg =
         `🚨 <b>تنبيه حماية عميل B2B (بانتظار الرد)</b>\n\n` +
@@ -245,7 +245,7 @@ async function queryAI(userText, chatId, isOwner, imageBase64 = null) {
     const history = getHistory(chatId);
     const systemPrompt = isOwner ? ADMIN_SYSTEM_PROMPT : CUSTOMER_SYSTEM_PROMPT;
     const modelAck = isOwner
-        ? 'أهلاً بك أستاذ وليد. أنا ليلى وجاهزة لإدارة العمليات وخدمة عملاء B2B.'
+        ? 'أهلاً بك حضرة المدير. أنا ليلى وجاهزة لإدارة العمليات وخدمة عملاء B2B.'
         : 'Understood. I will reply strictly in the customer language using only verified catalog facts, and append [ESCALATE] whenever I need human verification or pricing.';
 
     if (GEMINI_API_KEY) {
@@ -320,7 +320,7 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
     if (!imageBase64) {
         if (text === '/start') {
             if (owner) {
-                return `<b>أهلاً بك أستاذ وليد</b>\n\nأنا <b>ليلى</b>، مديرة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة فريق العمل وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> أو <code>/agents</code> للتفاصيل.`;
+                return `<b>أهلاً بك حضرة المدير</b>\n\nأنا <b>ليلى</b>، مديرة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة فريق العمل وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> أو <code>/agents</code> للتفاصيل.`;
             } else {
                 return `Welcome! / أهلاً بك!\nI am Layla, your B2B China Sourcing & Product Specialist. Please send your inquiry in any language (Arabic, English, Chinese, French, Spanish, etc.) and let me know which product or specifications you are looking for.`;
             }
@@ -355,7 +355,7 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
         addToHistory(chatId, 'user', promptText);
         addToHistory(chatId, 'assistant', cleanReply);
 
-        // If a customer triggered escalation, notify Walid immediately
+        // If a customer triggered escalation, notify Manager immediately
         if (!owner && needsEscalation) {
             await notifyAdminEscalation(senderInfo, promptText, cleanReply);
         }
