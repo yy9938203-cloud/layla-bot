@@ -1,6 +1,58 @@
 const dns = require('dns');
 dns.setDefaultResultOrder('ipv4first');
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+// Load extracted B2B product catalog (372 products, no prices)
+let CATALOG_ITEMS = [];
+const CATALOG_BY_ID = new Map();
+try {
+    const catalogPath = path.join(__dirname, 'catalog.json');
+    if (fs.existsSync(catalogPath)) {
+        CATALOG_ITEMS = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+        for (const item of CATALOG_ITEMS) {
+            if (item && item.id) {
+                CATALOG_BY_ID.set(item.id, item);
+            }
+        }
+        console.log(`📦 Loaded ${CATALOG_ITEMS.length} catalog products from catalog.json`);
+    }
+} catch (err) {
+    console.warn('⚠️ Could not load catalog.json:', err.message);
+}
+
+function findCatalogMatches(query, limit = 5) {
+    if (!query || !CATALOG_ITEMS.length) return [];
+    const tokens = query
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+        .split(/\s+/)
+        .filter(t => t.length >= 2);
+    if (!tokens.length) return [];
+
+    const scored = [];
+    for (const item of CATALOG_ITEMS) {
+        const hay = `${item.id} ${item.category} ${item.name} ${item.shortDescription} ${item.description} ${item.cartonSpecs}`.toLowerCase();
+        let score = 0;
+        for (const tok of tokens) {
+            if (item.id.toLowerCase() === tok) score += 10;
+            else if ((item.name || '').toLowerCase().includes(tok)) score += 4;
+            else if ((item.shortDescription || '').toLowerCase().includes(tok)) score += 3;
+            else if (hay.includes(tok)) score += 1;
+        }
+        if (score > 0) scored.push({ item, score });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit).map(s => s.item);
+}
+
+function formatCatalogMatches(matches) {
+    if (!matches.length) return '';
+    return '\n\nMATCHED_CATALOG_PRODUCTS:\n' + matches.map(m =>
+        `- [ID: ${m.id}] Category: ${m.category} | Name: ${m.name} | Short: ${m.shortDescription} | Specs: ${m.description} | Carton: ${m.cartonSpecs} | Stock: ${m.inStock} | HasPhoto: ${m.image ? 'yes' : 'no'}`
+    ).join('\n');
+}
 
 // Render provides the PORT environment variable
 const PORT = process.env.PORT || 3000;
@@ -164,6 +216,28 @@ async function sendMessage(chatId, text) {
     return res;
 }
 
+async function sendPhotoFromFile(chatId, relativeImagePath, caption = '') {
+    try {
+        const fullPath = path.join(__dirname, relativeImagePath);
+        if (!fs.existsSync(fullPath)) return null;
+        const fileBuffer = fs.readFileSync(fullPath);
+        const form = new FormData();
+        form.append('chat_id', String(chatId));
+        form.append('photo', new Blob([fileBuffer], { type: 'image/jpeg' }), path.basename(fullPath));
+        if (caption) {
+            form.append('caption', caption.slice(0, 1024));
+        }
+        const res = await fetch(`${API_BASE}/sendPhoto`, {
+            method: 'POST',
+            body: form
+        });
+        return await res.json();
+    } catch (err) {
+        console.error('Telegram sendPhoto Error:', err.message);
+        return null;
+    }
+}
+
 function escapeHtml(str) {
     return String(str || '')
         .replace(/&/g, '&amp;')
@@ -270,7 +344,10 @@ async function queryAI(userText, chatId, isOwner, imageBase64 = null) {
             });
         }
 
-        currentParts.push({ text: userText || 'Please analyze this product image and extract its technical and packaging specifications.' });
+        const catalogMatches = findCatalogMatches(userText, 5);
+        const catalogContext = formatCatalogMatches(catalogMatches);
+        const promptBody = (userText || 'Please analyze this product image and extract its technical and packaging specifications.') + catalogContext + '\n\n[Photo rule: If the user asks to see a product picture/photo and a matching product in MATCHED_CATALOG_PRODUCTS has HasPhoto: yes, include [SEND_PHOTO:<id>] (up to 3) in your reply. Never reveal or guess prices.]';
+        currentParts.push({ text: promptBody });
         contents.push({ role: 'user', parts: currentParts });
 
         // Discover available fast models instead of relying on a stale hardcoded list.
@@ -319,28 +396,28 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
     if (!imageBase64) {
         if (text === '/start') {
             if (owner) {
-                return `<b>أهلاً بك حضرة المدير</b>\n\nأنا <b>ليلى</b>، مديرة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة الأعمال وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> للتفاصيل.`;
+                return { text: `<b>أهلاً بك حضرة المدير</b>\n\nأنا <b>ليلى</b>، مديرة العمليات التنفيذية.\n• البوت يعمل الآن بنظامين:\n  1. <b>وضع الإدارة (لك فقط):</b> لإدارة الأعمال وإضافة المنتجات بالصور.\n  2. <b>وضع خدمة العملاء B2B:</b> يرد على العملاء بجميع اللغات، ويجيب بالمعلومات المؤكدة فقط، ويرسل لك تنبيهاً فورياً عندما ينتظر العميل رداً مخصصاً.\n\n• اكتب <code>/china</code> للتفاصيل.`, photoIds: [] };
             } else {
-                return `Welcome! / أهلاً بك!\nI am Layla, your B2B China Sourcing & Product Specialist. Please send your inquiry in any language (Arabic, English, Chinese, French, Spanish, etc.) and let me know which product or specifications you are looking for.`;
+                return { text: `Welcome! / أهلاً بك!\nI am Layla, your B2B China Sourcing & Product Specialist. Please send your inquiry in any language (Arabic, English, Chinese, French, Spanish, etc.) and let me know which product or specifications you are looking for.`, photoIds: [] };
             }
         }
 
         if (owner && (text === '/china' || text === 'الصين' || lower === 'china')) {
-            return `<b>🇨🇳 خدمات استيراد وتوريد البضائع من الصين (B2B Sourcing):</b>\n\n` +
+            return { text: `<b>🇨🇳 خدمات استيراد وتوريد البضائع من الصين (B2B Sourcing):</b>\n\n` +
                 `1. 🏭 <b>فحص المصانع المعتمدة:</b> مطابقة الجودة والمواصفات.\n` +
                 `2. 📦 <b>العينات والتخصيص بالشعار الخاص (OEM/ODM):</b> لتجهيز علامتك التجارية.\n` +
                 `3. 💰 <b>التفاوض المباشر مع المصانع:</b> عروض أسعار جملة مخصصة حسب كميات الطلب.\n` +
                 `4. 🛡️ <b>فحص الجودة والمطابقة:</b> فحص البضائع والتغليف بالصور والفيديو قبل الشحن.\n` +
-                `5. 🚢 <b>الشحن والتخليص الجمركي:</b> جوي سريع أو بحري DDP شامل الجمارك لمستودعك.`;
+                `5. 🚢 <b>الشحن والتخليص الجمركي:</b> جوي سريع أو بحري DDP شامل الجمارك لمستودعك.`, photoIds: [] };
         }
 
         if (owner && (text === '/agents' || lower === 'agents' || text === 'الوكلاء')) {
-            return `<b>قائمة فريق العمل (14 وكيلاً متخصصاً):</b>\n\n` +
+            return { text: `<b>قائمة فريق العمل (14 وكيلاً متخصصاً):</b>\n\n` +
                 `1. ⚙️ operator-agent | 2. 🥊 challenger-agent | 3. 💡 innovator-agent\n` +
                 `4. 💻 developer-agent | 5. 🔍 qa-agent | 6. 🎫 ordering-agent\n` +
                 `7. 💳 accounting-agent | 8. 🏪 vendor-catalog-agent | 9. 🛡️ risk-fraud-agent\n` +
                 `10. 📲 logistics-dispatch-agent | 11. 🎧 customer-support-agent\n` +
-                `12. 📦 amazon-seller-agent | 13. 🎵 social-media-agent | 14. 📈 marketing-agent`;
+                `12. 📦 amazon-seller-agent | 13. 🎵 social-media-agent | 14. 📈 marketing-agent`, photoIds: [] };
         }
     }
 
@@ -349,7 +426,17 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
 
     if (aiResponse) {
         const needsEscalation = aiResponse.includes('[ESCALATE]');
-        const cleanReply = aiResponse.replace(/\[ESCALATE\]/g, '').trim();
+        const photoIds = [];
+        const photoMatches = aiResponse.matchAll(/\[SEND_PHOTO:(p\d+)\]/g);
+        for (const m of photoMatches) {
+            if (!photoIds.includes(m[1]) && photoIds.length < 3) {
+                photoIds.push(m[1]);
+            }
+        }
+        const cleanReply = aiResponse
+            .replace(/\[ESCALATE\]/g, '')
+            .replace(/\[SEND_PHOTO:p\d+\]/g, '')
+            .trim();
 
         addToHistory(chatId, 'user', promptText);
         addToHistory(chatId, 'assistant', cleanReply);
@@ -359,17 +446,17 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
             await notifyAdminEscalation(senderInfo, promptText, cleanReply);
         }
 
-        return cleanReply;
+        return { text: cleanReply, photoIds };
     }
 
     // Safe fallback if all AI models fail temporarily
     if (!owner) {
         const safeWaitReply = `Thank you for your message. Our sourcing team is reviewing your request to provide accurate details and will get back to you shortly.\n\nشكراً لتواصلك. فريقنا يراجع طلبك الآن وسيتواصل معك في أقرب وقت.`;
         await notifyAdminEscalation(senderInfo, promptText, safeWaitReply);
-        return safeWaitReply;
+        return { text: safeWaitReply, photoIds: [] };
     }
 
-    return `<b>تنبيه إداري:</b> تعذر الاتصال بمحرك الذكاء الاصطناعي لحظياً. يرجى المحاولة بعد ثوانٍ.`;
+    return { text: `<b>تنبيه إداري:</b> تعذر الاتصال بمحرك الذكاء الاصطناعي لحظياً. يرجى المحاولة بعد ثوانٍ.`, photoIds: [] };
 }
 
 // 🌐 Lightweight HTTP Health Server for Render (24/7 Uptime)
@@ -435,8 +522,17 @@ async function pollLoop() {
                             await sendTypingAction(chatId);
 
                             const reply = await generateLaylaReply(userText, chatId, senderInfo, imageBase64);
-                            const sendResult = await sendMessage(chatId, reply);
+                            const sendResult = await sendMessage(chatId, reply.text);
                             console.log(`📤 Reply sent to ${chatId}: success=${sendResult ? sendResult.ok : false}`);
+                            if (reply.photoIds && reply.photoIds.length > 0) {
+                                for (const pid of reply.photoIds) {
+                                    const prod = CATALOG_BY_ID.get(pid);
+                                    if (prod && prod.image) {
+                                        const photoRes = await sendPhotoFromFile(chatId, prod.image, prod.name || prod.shortDescription || '');
+                                        console.log(`🖼️ Photo ${pid} sent to ${chatId}: success=${photoRes ? photoRes.ok : false}`);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
