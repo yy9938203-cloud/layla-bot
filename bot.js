@@ -459,8 +459,73 @@ async function generateLaylaReply(userText, chatId, senderInfo, imageBase64 = nu
     return { text: `<b>تنبيه إداري:</b> تعذر الاتصال بمحرك الذكاء الاصطناعي لحظياً. يرجى المحاولة بعد ثوانٍ.`, photoIds: [] };
 }
 
-// 🌐 Lightweight HTTP Health Server for Render (24/7 Uptime)
+// Handle a single incoming Telegram update (used by Webhook & Polling fallback)
+async function handleTelegramUpdate(update) {
+    if (!update || !update.message) return;
+
+    const chatId = update.message.chat.id;
+    const senderInfo = {
+        chatId: chatId,
+        name: update.message.from?.first_name || 'Customer',
+        username: update.message.from?.username || ''
+    };
+
+    const userText = update.message.text || update.message.caption || '';
+    let imageBase64 = null;
+
+    if (update.message.photo && Array.isArray(update.message.photo) && update.message.photo.length > 0) {
+        const bestPhoto = update.message.photo[update.message.photo.length - 1];
+        imageBase64 = await downloadTelegramFileAsBase64(bestPhoto.file_id);
+    }
+
+    if (!imageBase64 && update.message.document && update.message.document.mime_type && update.message.document.mime_type.startsWith('image/')) {
+        imageBase64 = await downloadTelegramFileAsBase64(update.message.document.file_id);
+    }
+
+    if (userText || imageBase64) {
+        console.log(`📩 Message from ${senderInfo.name} (${chatId}): "${userText}"`);
+        await sendTypingAction(chatId);
+
+        const reply = await generateLaylaReply(userText, chatId, senderInfo, imageBase64);
+        const sendResult = await sendMessage(chatId, reply.text);
+        console.log(`📤 Reply sent to ${chatId}: success=${sendResult ? sendResult.ok : false}`);
+        if (reply.photoIds && reply.photoIds.length > 0) {
+            for (const pid of reply.photoIds) {
+                const prod = CATALOG_BY_ID.get(pid);
+                if (prod && prod.image) {
+                    const photoRes = await sendPhotoFromFile(chatId, prod.image, prod.name || prod.shortDescription || '');
+                    console.log(`🖼️ Photo ${pid} sent to ${chatId}: success=${photoRes ? photoRes.ok : false}`);
+                }
+            }
+        }
+    }
+}
+
+// 🌐 HTTP Server for Telegram Webhook & Render Health Checks (24/7 Uptime)
 const server = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/webhook') {
+        let body = '';
+        req.on('data', chunk => {
+            body += chunk;
+            if (body.length > 2 * 1024 * 1024) {
+                req.destroy();
+            }
+        });
+        req.on('end', async () => {
+            try {
+                const update = JSON.parse(body || '{}');
+                await handleTelegramUpdate(update);
+            } catch (err) {
+                console.error('Webhook handling error:', err.message);
+            }
+            if (!res.headersSent) {
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end('{"ok":true}');
+            }
+        });
+        return;
+    }
+
     if (req.url === '/health' || req.url === '/healthz') {
         res.writeHead(runtimeStatus.telegram === 'ready' ? 200 : 503, {
             'Content-Type': 'application/json; charset=utf-8'
@@ -477,10 +542,10 @@ const server = http.createServer((req, res) => {
     res.end('Layla B2B Cloud Bot');
 });
 
-// Stable Short-Polling Loop
+// Fallback Polling Loop (used only if setWebhook fails)
 let offset = 0;
 async function pollLoop() {
-    console.log('🤖 Layla Multilingual B2B Customer Service & Executive Bot is LIVE 24/7...');
+    console.log('🤖 Layla Multilingual B2B Customer Service & Executive Bot is LIVE 24/7 (Polling)...');
 
     while (true) {
         try {
@@ -496,45 +561,7 @@ async function pollLoop() {
             if (data && data.ok && Array.isArray(data.result)) {
                 for (const update of data.result) {
                     offset = update.update_id + 1;
-
-                    if (update.message) {
-                        const chatId = update.message.chat.id;
-                        const senderInfo = {
-                            chatId: chatId,
-                            name: update.message.from.first_name || 'Customer',
-                            username: update.message.from.username || ''
-                        };
-
-                        let userText = update.message.text || update.message.caption || '';
-                        let imageBase64 = null;
-
-                        if (update.message.photo && Array.isArray(update.message.photo) && update.message.photo.length > 0) {
-                            const bestPhoto = update.message.photo[update.message.photo.length - 1];
-                            imageBase64 = await downloadTelegramFileAsBase64(bestPhoto.file_id);
-                        }
-
-                        if (!imageBase64 && update.message.document && update.message.document.mime_type && update.message.document.mime_type.startsWith('image/')) {
-                            imageBase64 = await downloadTelegramFileAsBase64(update.message.document.file_id);
-                        }
-
-                        if (userText || imageBase64) {
-                            console.log(`📩 Message from ${senderInfo.name} (${chatId}): "${userText}"`);
-                            await sendTypingAction(chatId);
-
-                            const reply = await generateLaylaReply(userText, chatId, senderInfo, imageBase64);
-                            const sendResult = await sendMessage(chatId, reply.text);
-                            console.log(`📤 Reply sent to ${chatId}: success=${sendResult ? sendResult.ok : false}`);
-                            if (reply.photoIds && reply.photoIds.length > 0) {
-                                for (const pid of reply.photoIds) {
-                                    const prod = CATALOG_BY_ID.get(pid);
-                                    if (prod && prod.image) {
-                                        const photoRes = await sendPhotoFromFile(chatId, prod.image, prod.name || prod.shortDescription || '');
-                                        console.log(`🖼️ Photo ${pid} sent to ${chatId}: success=${photoRes ? photoRes.ok : false}`);
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    await handleTelegramUpdate(update);
                 }
             }
         } catch (err) {
@@ -558,10 +585,25 @@ async function startRuntime() {
     console.log(`✅ Gemini service ready with ${geminiModelCache.length} candidate model(s)`);
 
     server.listen(PORT, () => {
-        console.log(`🌐 HTTP Health Server listening on port ${PORT}`);
+        console.log(`🌐 HTTP Server listening on port ${PORT}`);
     });
 
-    pollLoop();
+    const baseUrl = (process.env.RENDER_EXTERNAL_URL || 'https://layla-bot-h2us.onrender.com').replace(/\/+$/, '');
+    const webhookUrl = `${baseUrl}/webhook`;
+    const whRes = await callTelegram('setWebhook', {
+        url: webhookUrl,
+        drop_pending_updates: false
+    });
+
+    if (whRes && whRes.ok) {
+        runtimeStatus.mode = 'webhook';
+        runtimeStatus.webhookUrl = webhookUrl;
+        console.log(`✅ Telegram Webhook active: ${webhookUrl}`);
+    } else {
+        console.warn(`⚠️ setWebhook failed (${whRes?.description || 'unknown error'}), falling back to polling`);
+        runtimeStatus.mode = 'polling';
+        pollLoop();
+    }
 }
 
 startRuntime().catch(err => {
