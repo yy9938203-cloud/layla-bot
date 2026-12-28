@@ -22,29 +22,63 @@ try {
     console.warn('⚠️ Could not load catalog.json:', err.message);
 }
 
+const ARABIC_TO_ENGLISH_KEYWORDS = [
+    [/كابل|سلك|كيبل|شاحن/g, 'cable charger'],
+    [/ساعة|ساعات/g, 'watch'],
+    [/سماعة|سماعات|ايربودز/g, 'earphone headphone'],
+    [/مصباح|لمبة|اضاءة|إضاءة/g, 'lamp light'],
+    [/باور|بطارية/g, 'power bank battery'],
+    [/حامل|ستاند/g, 'holder stand'],
+    [/كفر|جراب|غطاء/g, 'case cover'],
+    [/لاسلكي/g, 'wireless'],
+    [/ايفون|آيفون/g, 'iphone'],
+    [/سكوتر/g, 'scooter']
+];
+
 function findCatalogMatches(query, limit = 5) {
-    if (!query || !CATALOG_ITEMS.length) return [];
-    const tokens = query
-        .toLowerCase()
+    if (!CATALOG_ITEMS.length) return [];
+    let normalized = (query || '').toLowerCase();
+    for (const [re, en] of ARABIC_TO_ENGLISH_KEYWORDS) {
+        if (re.test(normalized)) {
+            normalized += ' ' + en;
+        }
+    }
+
+    const tokens = normalized
         .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
         .split(/\s+/)
         .filter(t => t.length >= 2);
-    if (!tokens.length) return [];
 
     const scored = [];
-    for (const item of CATALOG_ITEMS) {
-        const hay = `${item.id} ${item.category} ${item.name} ${item.shortDescription} ${item.description} ${item.cartonSpecs}`.toLowerCase();
-        let score = 0;
-        for (const tok of tokens) {
-            if (item.id.toLowerCase() === tok) score += 10;
-            else if ((item.name || '').toLowerCase().includes(tok)) score += 4;
-            else if ((item.shortDescription || '').toLowerCase().includes(tok)) score += 3;
-            else if (hay.includes(tok)) score += 1;
+    if (tokens.length) {
+        for (const item of CATALOG_ITEMS) {
+            const hay = `${item.id} ${item.category} ${item.name} ${item.shortDescription} ${item.description} ${item.cartonSpecs}`.toLowerCase();
+            let score = 0;
+            for (const tok of tokens) {
+                if (item.id.toLowerCase() === tok) score += 10;
+                else if ((item.name || '').toLowerCase().includes(tok)) score += 4;
+                else if ((item.shortDescription || '').toLowerCase().includes(tok)) score += 3;
+                else if (hay.includes(tok)) score += 1;
+            }
+            if (score > 0) scored.push({ item, score });
         }
-        if (score > 0) scored.push({ item, score });
+        scored.sort((a, b) => b.score - a.score);
     }
-    scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, limit).map(s => s.item);
+
+    if (scored.length > 0) {
+        return scored.slice(0, limit).map(s => s.item);
+    }
+
+    // Fallback for general requests ("show me some product pictures", "صور المنتجات", etc.):
+    // pick up to `limit` diverse items with photos from different categories/offsets
+    const withPhotos = CATALOG_ITEMS.filter(item => item.image);
+    if (!withPhotos.length) return [];
+    const step = Math.max(1, Math.floor(withPhotos.length / limit));
+    const sample = [];
+    for (let i = 0; i < withPhotos.length && sample.length < limit; i += step) {
+        sample.push(withPhotos[i]);
+    }
+    return sample;
 }
 
 function formatCatalogMatches(matches) {
@@ -346,7 +380,7 @@ async function queryAI(userText, chatId, isOwner, imageBase64 = null) {
 
         const catalogMatches = findCatalogMatches(userText, 5);
         const catalogContext = formatCatalogMatches(catalogMatches);
-        const promptBody = (userText || 'Please analyze this product image and extract its technical and packaging specifications.') + catalogContext + '\n\n[Photo rule: If the user asks to see a product picture/photo and a matching product in MATCHED_CATALOG_PRODUCTS has HasPhoto: yes, include [SEND_PHOTO:<id>] (up to 3) in your reply. Never reveal or guess prices.]';
+        const promptBody = (userText || 'Please analyze this product image and extract its technical and packaging specifications.') + catalogContext + '\n\n[Photo rule: If the user asks to see product pictures/photos (in any language, e.g. "صور", "صورة", "picture", "photo", "show me"), ALWAYS include [SEND_PHOTO:<id>] for 1 to 3 products from MATCHED_CATALOG_PRODUCTS that have HasPhoto: yes. Never say you cannot send photos. Never reveal or guess prices.]';
         currentParts.push({ text: promptBody });
         contents.push({ role: 'user', parts: currentParts });
 
